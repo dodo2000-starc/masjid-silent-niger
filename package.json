@@ -1,18 +1,10 @@
-{
-  "name": "masjid_silent_niger",
+﻿{
+  "name": "masjid-silent-niger",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
+  "description": "Mode Silencieux Automatique Mosquee Niger",
   "dependencies": {
-    "@capacitor/android": "^9.1.0",
-    "@capacitor/cli": "^9.1.0",
-    "@capacitor/core": "^9.1.0"
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
   }
 }
