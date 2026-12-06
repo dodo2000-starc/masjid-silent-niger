@@ -1,4 +1,4 @@
-﻿package com.niger.masjidsilent;
+package com.niger.masjidsilent;
 
 import android.Manifest;
 import android.app.NotificationManager;
