@@ -94,14 +94,7 @@
             `).join("");
         }
 
-        function ajouterMosquee() {
-            const nom = document.getElementById("nom-mosquee").value.trim() || ("Mosquée " + (mosquees.length + 1));
-            const loc = (window.AndroidSilent && window.AndroidSilent.getLastLocation) ? window.AndroidSilent.getLastLocation() : "0,0";
-            const [lat, lon] = loc.split(",").map(Number);
-            if (!lat && !lon) {
-                alert("⚠️ Signal GPS en cours d'acquisition. Attendez 3 secondes à ciel ouvert puis réessayez.");
-                return;
-            }
+        function finaliserAjout(nom, lat, lon) {
             const heures = {
                 fajr: document.getElementById("t-fajr").value,
                 dhuhr: document.getElementById("t-dhuhr").value,
@@ -114,7 +107,27 @@
             document.getElementById("nom-mosquee").value = "";
             afficherMosquees();
             synchroniser();
-            alert(`✅ "${nom}" enregistrée à cette position GPS !`);
+            const infoGps = (lat || lon) ? `GPS : ${lat.toFixed(4)}, ${lon.toFixed(4)}` : "Horaires actifs (GPS en attente)";
+            alert(`✅ "${nom}" enregistrée !\n${infoGps}`);
+        }
+
+        function ajouterMosquee() {
+            const nom = document.getElementById("nom-mosquee").value.trim() || ("Mosquée " + (mosquees.length + 1));
+            const loc = (window.AndroidSilent && window.AndroidSilent.getLastLocation) ? window.AndroidSilent.getLastLocation() : "0,0";
+            const [lat, lon] = loc.split(",").map(Number);
+            if (lat || lon) {
+                finaliserAjout(nom, lat, lon);
+                return;
+            }
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    pos => finaliserAjout(nom, pos.coords.latitude, pos.coords.longitude),
+                    () => finaliserAjout(nom, 0.0, 0.0),
+                    { enableHighAccuracy: false, timeout: 4000, maximumAge: 120000 }
+                );
+            } else {
+                finaliserAjout(nom, 0.0, 0.0);
+            }
         }
 
         function supprimerMosquee(idx) {
@@ -126,6 +139,7 @@
 
         function lancerCommandeVocale() {
             if (window.AndroidSilent && window.AndroidSilent.startVoiceRecognition) window.AndroidSilent.startVoiceRecognition();
+            else ajouterMosquee();
         }
 
         window.onVoiceRecognized = function(texte) {
@@ -135,7 +149,7 @@
 
         window.onServiceStatus = function(estSilencieux, infoTexte) {
             const box = document.getElementById("etat-tel");
-            box.innerText = estSilencieux ? `🔕 MODE SILENCIEUX ACTIF` : `🔊 SONNERIE NORMALE`;
+            box.innerText = estSilencieux ? "🔕 MODE SILENCIEUX ACTIF" : "🔊 SONNERIE NORMALE";
             box.style.background = estSilencieux ? "#991b1b" : "#065f46";
             document.getElementById("gps-live").innerText = infoTexte;
         };
