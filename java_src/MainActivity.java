@@ -1,0 +1,153 @@
+﻿package com.niger.masjidsilent;
+
+import android.Manifest;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationManager;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.speech.RecognizerIntent;
+import android.webkit.JavascriptInterface;
+import androidx.core.app.ActivityCompat;
+import com.getcapacitor.BridgeActivity;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Locale;
+
+public class MainActivity extends BridgeActivity {
+    private static final int REQ_VOICE = 909;
+    private Handler handler = new Handler(Looper.getMainLooper());
+    private boolean dernierEtatSilencieux = false;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        this.bridge.getWebView().addJavascriptInterface(new SilentBridge(this), "AndroidSilent");
+        verifierPermissions();
+        demarrerSurveillanceContinue();
+    }
+
+    private void verifierPermissions() {
+        String[] perms = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.RECORD_AUDIO };
+        ActivityCompat.requestPermissions(this, perms, 101);
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !nm.isNotificationPolicyAccessGranted()) {
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+        }
+    }
+
+    private void demarrerSurveillanceContinue() {
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                verifierReglesAuto();
+                handler.postDelayed(this, 10000);
+            }
+        }, 5000);
+    }
+
+    private void appliquerSilencieux(boolean silencieux, String raison) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !nm.isNotificationPolicyAccessGranted()) return;
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            int modeVoulu = silencieux ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL;
+            if (am.getRingerMode() != modeVoulu) am.setRingerMode(modeVoulu);
+        }
+        if (dernierEtatSilencieux != silencieux) {
+            dernierEtatSilencieux = silencieux;
+            final String js = "if(window.onServiceStatus) window.onServiceStatus(" + silencieux + ", '" + raison.replace("'", "") + "');";
+            runOnUiThread(() -> bridge.getWebView().evaluateJavascript(js, null));
+        }
+    }
+
+    private Location obtenirPositionActuelle() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null;
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        Location loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+        if (loc == null) loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+        return loc;
+    }
+
+    private void verifierReglesAuto() {
+        SharedPreferences prefs = getSharedPreferences("MasjidPrefs", MODE_PRIVATE);
+        String jsonStr = prefs.getString("config", "");
+        if (jsonStr.isEmpty()) return;
+        try {
+            JSONObject obj = new JSONObject(jsonStr);
+            int rayon = obj.optInt("rayon", 20);
+            JSONArray arr = obj.getJSONArray("mosquees");
+            Calendar cal = Calendar.getInstance();
+            int minActuelles = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+            Location maLoc = obtenirPositionActuelle();
+
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject m = arr.getJSONObject(i);
+                String nom = m.getString("nom");
+                JSONObject h = m.optJSONObject("heures");
+                if (h != null) {
+                    String[] prieres = {"fajr", "dhuhr", "asr", "maghrib", "isha"};
+                    for (String p : prieres) {
+                        String hhmm = h.optString(p, "");
+                        if (hhmm.contains(":")) {
+                            String[] parts = hhmm.split(":");
+                            int deb = Integer.parseInt(parts[0]) * 60 + Integer.parseInt(parts[1]);
+                            if (minActuelles >= deb && minActuelles <= deb + 20) {
+                                appliquerSilencieux(true, "Heure " + p.toUpperCase() + " - " + nom);
+                                return;
+                            }
+                        }
+                    }
+                }
+                double lat = m.optDouble("lat", 0.0);
+                double lon = m.optDouble("lon", 0.0);
+                if (maLoc != null && (lat != 0.0 || lon != 0.0)) {
+                    float[] res = new float[1];
+                    Location.distanceBetween(maLoc.getLatitude(), maLoc.getLongitude(), lat, lon, res);
+                    if (res[0] <= rayon) {
+                        appliquerSilencieux(true, nom + " (" + Math.round(res[0]) + "m)");
+                        return;
+                    }
+                }
+            }
+            appliquerSilencieux(false, "");
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VOICE && resultCode == RESULT_OK && data != null) {
+            ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (matches != null && !matches.isEmpty()) {
+                String mot = matches.get(0).replace("'", " ");
+                bridge.getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('" + mot + "');", null);
+            }
+        }
+    }
+
+    public class SilentBridge {
+        Context ctx;
+        SilentBridge(Context c) { this.ctx = c; }
+        @JavascriptInterface public void syncConfig(String json) { getSharedPreferences("MasjidPrefs", MODE_PRIVATE).edit().putString("config", json).apply(); verifierReglesAuto(); }
+        @JavascriptInterface public void setSilent(boolean silent) { appliquerSilencieux(silent, "Commande Vocale"); }
+        @JavascriptInterface public String getLastLocation() { Location l = obtenirPositionActuelle(); return (l != null) ? (l.getLatitude() + "," + l.getLongitude()) : "0,0"; }
+        @JavascriptInterface public void startVoiceRecognition() {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Dites : ALLAHOU AKBAR");
+            startActivityForResult(intent, REQ_VOICE);
+        }
+    }
+}

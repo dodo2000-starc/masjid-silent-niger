@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Masjid Silent Niger v3.0</title>
+    <title>Masjid Silent Niger v4.0</title>
     <style>
         :root { --bg: #064e3b; --card: #022c22; --accent: #f59e0b; --text: #f8fafc; --green: #22c55e; }
         body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 14px; }
@@ -12,8 +12,8 @@
         .card { background: var(--card); border-radius: 14px; padding: 15px; margin-top: 12px; border: 1px solid #059669; }
         .status-box { text-align: center; padding: 13px; border-radius: 10px; background: #065f46; font-weight: bold; font-size: 1rem; }
         .btn { display: block; width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 0.95rem; font-weight: bold; cursor: pointer; margin-top: 10px; color: #022c22; background: var(--accent); }
+        .btn-vocal { background: #dc2626; color: white; font-size: 1rem; }
         .btn-green { background: var(--green); }
-        .btn-outline { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
         .row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid #064e3b; font-size: 0.92rem; }
         input[type="text"] { width: 100%; padding: 11px; border-radius: 8px; border: 1px solid #10b981; background: #064e3b; color: white; font-size: 0.95rem; box-sizing: border-box; margin-top: 8px; }
         input[type="time"] { background: #064e3b; color: white; border: 1px solid #10b981; border-radius: 6px; padding: 4px 8px; font-size: 0.92rem; }
@@ -24,24 +24,22 @@
 </head>
 <body>
     <div class="header">
-        <h1>🕌 Masjid Silent Niger v3.0</h1>
-        <p style="margin:3px 0 0; font-size:0.8rem; color:#a7f3d0;">GPS & Horaires Personnalisés par Mosquée</p>
+        <h1>🕌 Masjid Silent Niger v4.0</h1>
+        <p style="margin:3px 0 0; font-size:0.8rem; color:#a7f3d0;">Service Auto 24h/24 • GPS & Voix ALLAHOU AKBAR</p>
     </div>
-
     <div class="card">
-        <div id="etat-tel" class="status-box">🔊 Sonnerie Normale (Hors Mosquée)</div>
+        <div id="etat-tel" class="status-box">✅ Service Auto Actif • Sonnerie Normale</div>
         <div style="margin-top:12px;">
             <div style="display:flex; justify-content:space-between; font-size:0.88rem;">
-                <span>📡 Portée / Rayon GPS :</span>
-                <strong id="lbl-rayon" style="color:var(--accent);">25 mètres</strong>
+                <span>📡 Rayon GPS Mosquée :</span>
+                <strong id="lbl-rayon" style="color:var(--accent);">20 mètres</strong>
             </div>
-            <input type="range" id="slider-rayon" min="15" max="50" step="5" value="25" oninput="changerRayon(this.value)">
+            <input type="range" id="slider-rayon" min="15" max="50" step="5" value="20" oninput="changerRayon(this.value)">
         </div>
-        <button class="btn btn-outline" onclick="testerSilencieux()">🔕 Tester le Mode Silencieux maintenant</button>
+        <button class="btn btn-vocal" onclick="lancerCommandeVocale()">🎙️ Dire "ALLAHOU AKBAR" (Enregistrer + Silencieux)</button>
     </div>
-
     <div class="card">
-        <h3 style="margin:0 0 6px; font-size:1rem; color:var(--accent);">➕ Enregistrer une Mosquée & ses Heures</h3>
+        <h3 style="margin:0 0 6px; font-size:1rem; color:var(--accent);">⏰ Horaires de Prière & Ajout Manuel</h3>
         <input type="text" id="nom-mosquee" placeholder="Nom (ex: Grande Mosquée, Mosquée Quartier)">
         <div style="margin-top:8px;">
             <div class="row"><span>Fajr (Soubh)</span><input type="time" id="t-fajr" value="05:15"></div>
@@ -50,22 +48,28 @@
             <div class="row"><span>Maghrib</span><input type="time" id="t-maghrib" value="18:30"></div>
             <div class="row" style="border:none;"><span>Isha</span><input type="time" id="t-isha" value="19:45"></div>
         </div>
-        <button id="btn-add" class="btn" onclick="ajouterMosquee()">📍 Enregistrer cette Mosquée (GPS + Heures)</button>
+        <button id="btn-add" class="btn" onclick="ajouterMosquee(false)">📍 Enregistrer cette Mosquée (GPS + Heures)</button>
         <div id="liste-mosquees" style="margin-top:10px;"></div>
     </div>
-
     <div class="card">
         <button class="btn btn-green" style="margin-top:0;" onclick="partagerMosquee()">📲 Partager aux Fidèles sur WhatsApp</button>
     </div>
     <script>
-        let mosquees = JSON.parse(localStorage.getItem("liste_mosquees_v3") || "[]");
-        let rayonGPS = parseInt(localStorage.getItem("rayon_gps")) || 25;
-        let modeSilencieuxActif = false;
+        let mosquees = JSON.parse(localStorage.getItem("liste_mosquees_v4") || "[]");
+        let rayonGPS = parseInt(localStorage.getItem("rayon_gps")) || 20;
+
+        function synchroniserAvecServiceAndroid() {
+            const payload = JSON.stringify({ rayon: rayonGPS, mosquees: mosquees });
+            if (window.AndroidSilent && window.AndroidSilent.syncConfig) {
+                window.AndroidSilent.syncConfig(payload);
+            }
+        }
 
         function changerRayon(val) {
             rayonGPS = parseInt(val);
             document.getElementById("lbl-rayon").innerText = rayonGPS + " mètres";
             localStorage.setItem("rayon_gps", rayonGPS);
+            synchroniserAvecServiceAndroid();
         }
 
         function afficherMosquees() {
@@ -88,7 +92,7 @@
             `).join("");
         }
 
-        function sauvegarderMosqueeDansListe(nom, lat, lon) {
+        function enregistrerDonnees(nom, lat, lon, activerDirect) {
             const heures = {
                 fajr: document.getElementById("t-fajr").value,
                 dhuhr: document.getElementById("t-dhuhr").value,
@@ -97,119 +101,67 @@
                 isha: document.getElementById("t-isha").value
             };
             mosquees.push({ nom: nom, lat: lat, lon: lon, heures: heures });
-            localStorage.setItem("liste_mosquees_v3", JSON.stringify(mosquees));
+            localStorage.setItem("liste_mosquees_v4", JSON.stringify(mosquees));
             document.getElementById("nom-mosquee").value = "";
             afficherMosquees();
+            synchroniserAvecServiceAndroid();
+            if (activerDirect && window.AndroidSilent) {
+                window.AndroidSilent.setSilent(true);
+                window.onServiceStatus(true, nom);
+            }
         }
 
-        function ajouterMosquee() {
-            const champNom = document.getElementById("nom-mosquee");
-            const nom = champNom.value.trim() || ("Mosquée " + (mosquees.length + 1));
-            const btn = document.getElementById("btn-add");
-            btn.innerText = "⏳ Acquisition GPS en cours...";
-            btn.disabled = true;
-
-            if (!navigator.geolocation) {
-                sauvegarderMosqueeDansListe(nom, 0.0, 0.0);
-                btn.innerText = "📍 Enregistrer cette Mosquée (GPS + Heures)";
-                btn.disabled = false;
-                alert("✅ Mosquée enregistrée avec ses horaires (GPS indisponible).");
-                return;
+        function ajouterMosquee(activerDirect) {
+            const nom = document.getElementById("nom-mosquee").value.trim() || ("Mosquée " + (mosquees.length + 1));
+            if (window.AndroidSilent && window.AndroidSilent.getLastLocation) {
+                const loc = window.AndroidSilent.getLastLocation();
+                if (loc && loc !== "0,0") {
+                    const [lat, lon] = loc.split(",").map(Number);
+                    enregistrerDonnees(nom, lat, lon, activerDirect);
+                    alert(`✅ "${nom}" enregistrée (GPS + 5 horaires) !`);
+                    return;
+                }
             }
-
             navigator.geolocation.getCurrentPosition(
-                pos => {
-                    sauvegarderMosqueeDansListe(nom, pos.coords.latitude, pos.coords.longitude);
-                    btn.innerText = "📍 Enregistrer cette Mosquée (GPS + Heures)";
-                    btn.disabled = false;
-                    alert(`✅ "${nom}" enregistrée avec succès (GPS + 5 horaires) !`);
-                },
-                err => {
-                    // Sauvegarde quand meme avec les 5 horaires si le GPS met du temps en interieur
-                    sauvegarderMosqueeDansListe(nom, 0.0, 0.0);
-                    btn.innerText = "📍 Enregistrer cette Mosquée (GPS + Heures)";
-                    btn.disabled = false;
-                    alert(`✅ "${nom}" enregistrée avec ses 5 horaires (activez la Localisation téléphone pour le GPS précis).`);
-                },
-                { enableHighAccuracy: true, timeout: 8000 }
+                pos => { enregistrerDonnees(nom, pos.coords.latitude, pos.coords.longitude, activerDirect); alert(`✅ "${nom}" enregistrée !`); },
+                () => { enregistrerDonnees(nom, 0.0, 0.0, activerDirect); alert(`✅ "${nom}" enregistrée avec ses 5 horaires.`); },
+                { enableHighAccuracy: true, timeout: 6000 }
             );
         }
 
         function supprimerMosquee(idx) {
             mosquees.splice(idx, 1);
-            localStorage.setItem("liste_mosquees_v3", JSON.stringify(mosquees));
+            localStorage.setItem("liste_mosquees_v4", JSON.stringify(mosquees));
             afficherMosquees();
-        }
-        function distanceMetres(lat1, lon1, lat2, lon2) {
-            const R = 6371000;
-            const dLat = (lat2 - lat1) * Math.PI / 180;
-            const dLon = (lon2 - lon1) * Math.PI / 180;
-            const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
-            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            synchroniserAvecServiceAndroid();
         }
 
-        function activerSilencieux(actif, raison) {
-            if (modeSilencieuxActif === actif) return;
-            modeSilencieuxActif = actif;
+        function lancerCommandeVocale() {
+            if (window.AndroidSilent && window.AndroidSilent.startVoiceRecognition) window.AndroidSilent.startVoiceRecognition();
+            else ajouterMosquee(true);
+        }
+
+        window.onVoiceRecognized = function(texte) {
+            const t = (texte || "").toLowerCase();
+            if (t.includes("akbar") || t.includes("allah") || t.includes("mosqu")) ajouterMosquee(true);
+            else alert(`Mot entendu : "${texte}". Dites "ALLAHOU AKBAR".`);
+        };
+
+        window.onServiceStatus = function(estSilencieux, raison) {
             const box = document.getElementById("etat-tel");
-            if (actif) {
-                box.innerText = `🔕 MODE SILENCIEUX ACTIF (${raison})`;
-                box.style.background = "#991b1b";
-                if (window.AndroidSilent) window.AndroidSilent.setSilent(true);
-            } else {
-                box.innerText = "🔊 Sonnerie Normale (Hors Mosquée)";
-                box.style.background = "#065f46";
-                if (window.AndroidSilent) window.AndroidSilent.setSilent(false);
-            }
-        }
-
-        function testerSilencieux() { activerSilencieux(!modeSilencieuxActif, "Test Manuel"); }
-
-        function verifierAutomatique() {
-            const now = new Date();
-            const minActuelles = now.getHours() * 60 + now.getMinutes();
-
-            // 1. Verifie les horaires propres a chaque mosquee enregistree (fenetre 20 min)
-            for (const m of mosquees) {
-                if (!m.heures) continue;
-                for (const p of ["fajr", "dhuhr", "asr", "maghrib", "isha"]) {
-                    if (!m.heures[p]) continue;
-                    const [hh, mm] = m.heures[p].split(":").map(Number);
-                    const debut = hh * 60 + mm;
-                    if (minActuelles >= debut && minActuelles <= debut + 20) {
-                        activerSilencieux(true, `Prière ${p.toUpperCase()} - ${m.nom}`);
-                        return;
-                    }
-                }
-            }
-
-            // 2. Verifie la proximite GPS avec chacune des mosquees
-            const mosqueesGPS = mosquees.filter(m => m.lat !== 0.0 || m.lon !== 0.0);
-            if (mosqueesGPS.length > 0 && navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(pos => {
-                    let proche = null, dMin = 999999;
-                    mosqueesGPS.forEach(m => {
-                        const d = distanceMetres(m.lat, m.lon, pos.coords.latitude, pos.coords.longitude);
-                        if (d < dMin) { dMin = d; proche = m; }
-                    });
-                    if (proche && dMin <= rayonGPS) activerSilencieux(true, `${proche.nom} (${Math.round(dMin)}m)`);
-                    else activerSilencieux(false, "");
-                });
-            } else {
-                activerSilencieux(false, "");
-            }
-        }
+            box.innerText = estSilencieux ? `🔕 MODE SILENCIEUX ACTIF (${raison})` : "✅ Service Auto Actif • Sonnerie Normale";
+            box.style.background = estSilencieux ? "#991b1b" : "#065f46";
+        };
 
         function partagerMosquee() {
-            const msg = "🕌 Assalamou Alaykoum ! Installe *Masjid Silent Niger v3.0* pour que ton téléphone passe automatiquement en mode silencieux dès que tu entres à la mosquée ou aux heures de prière.";
-            const lienWa = "https://" + "wa.me/?text=" + encodeURIComponent(msg);
-            window.open(lienWa, "_blank");
+            const msg = "🕌 Assalamou Alaykoum ! Installe *Masjid Silent Niger v4.0* : dis ALLAHOU AKBAR en entrant à la mosquée et ton téléphone passe automatiquement en silencieux.";
+            window.open("https://" + "wa.me/?text=" + encodeURIComponent(msg), "_blank");
         }
 
         document.getElementById("slider-rayon").value = rayonGPS;
         changerRayon(rayonGPS);
         afficherMosquees();
-        setInterval(verifierAutomatique, 12000);
+        setTimeout(synchroniserAvecServiceAndroid, 1500);
     </script>
 </body>
 </html>
