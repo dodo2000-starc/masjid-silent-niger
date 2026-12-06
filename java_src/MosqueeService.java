@@ -145,34 +145,18 @@ public class MosqueeService extends Service implements LocationListener {
             JSONArray arr = obj.getJSONArray("mosquees");
             if (arr.length() == 0) { appliquerMode(false, "Aucune mosquée configurée"); return; }
 
-            if (positionActuelle != null) {
-                float distMin = 999999f;
-                String nomProche = "";
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject m = arr.getJSONObject(i);
-                    double lat = m.optDouble("lat", 0.0);
-                    double lon = m.optDouble("lon", 0.0);
-                    if (lat != 0.0 || lon != 0.0) {
-                        float[] res = new float[1];
-                        Location.distanceBetween(positionActuelle.getLatitude(), positionActuelle.getLongitude(), lat, lon, res);
-                        if (res[0] < distMin) {
-                            distMin = res[0];
-                            nomProche = m.getString("nom");
-                        }
-                    }
-                }
-                if (distMin < 999999f) {
-                    boolean dedans = (distMin <= rayon);
-                    appliquerMode(dedans, nomProche + " (" + Math.round(distMin) + "m / " + rayon + "m)");
-                    return;
-                }
-            }
-
-            // Secours par horaires si GPS indisponible
             Calendar cal = Calendar.getInstance();
             int minActuelles = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+            String infoProche = "Hors créneau ou hors mosquée";
+
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject m = arr.getJSONObject(i);
+                String nom = m.getString("nom");
+                double lat = m.optDouble("lat", 0.0);
+                double lon = m.optDouble("lon", 0.0);
+
+                // 1. Verifie si l'heure actuelle correspond a l'une des 5 prieres (fenetre 20 min)
+                String priereActive = null;
                 JSONObject h = m.optJSONObject("heures");
                 if (h != null) {
                     for (String p : new String[]{"fajr", "dhuhr", "asr", "maghrib", "isha"}) {
@@ -181,17 +165,34 @@ public class MosqueeService extends Service implements LocationListener {
                             String[] parts = hhmm.split(":");
                             int deb = Integer.parseInt(parts[0]) * 60 + Integer.parseInt(parts[1]);
                             if (minActuelles >= deb && minActuelles <= deb + 20) {
-                                appliquerMode(true, "Prière " + p.toUpperCase());
-                                return;
+                                priereActive = p.toUpperCase();
+                                break;
                             }
                         }
                     }
                 }
+
+                // 2. Verifie la position GPS
+                boolean dansRayon = false;
+                float dist = -1;
+                if (positionActuelle != null && (lat != 0.0 || lon != 0.0)) {
+                    float[] res = new float[1];
+                    Location.distanceBetween(positionActuelle.getLatitude(), positionActuelle.getLongitude(), lat, lon, res);
+                    dist = res[0];
+                    dansRayon = (dist <= rayon);
+                    infoProche = nom + " (" + Math.round(dist) + "m / " + rayon + "m)";
+                }
+
+                // Regle combinee : Dans le rayon GPS ET a l'heure de la priere
+                if (dansRayon && priereActive != null) {
+                    appliquerMode(true, priereActive + " • " + nom + " (" + Math.round(dist) + "m)");
+                    return;
+                }
             }
-            appliquerMode(false, "Hors mosquée");
+
+            appliquerMode(false, infoProche);
         } catch (Exception ignored) {}
     }
-
     @Override
     public IBinder onBind(Intent intent) { return null; }
 }
