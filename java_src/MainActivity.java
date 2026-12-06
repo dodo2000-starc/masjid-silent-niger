@@ -32,7 +32,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        this.bridge.getWebView().addJavascriptInterface(new SilentBridge(this), "AndroidSilent");
+        getBridge().getWebView().addJavascriptInterface(new SilentBridge(this), "AndroidSilent");
         verifierPermissions();
         demarrerSurveillanceContinue();
     }
@@ -67,7 +67,7 @@ public class MainActivity extends BridgeActivity {
         if (dernierEtatSilencieux != silencieux) {
             dernierEtatSilencieux = silencieux;
             final String js = "if(window.onServiceStatus) window.onServiceStatus(" + silencieux + ", '" + raison.replace("'", "") + "');";
-            runOnUiThread(() -> bridge.getWebView().evaluateJavascript(js, null));
+            runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
         }
     }
 
@@ -131,7 +131,7 @@ public class MainActivity extends BridgeActivity {
             ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (matches != null && !matches.isEmpty()) {
                 String mot = matches.get(0).replace("'", " ");
-                bridge.getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('" + mot + "');", null);
+                getBridge().getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('" + mot + "');", null);
             }
         }
     }
@@ -151,3 +151,4 @@ public class MainActivity extends BridgeActivity {
         }
     }
 }
+
