@@ -133,6 +133,7 @@ public class MainActivity extends BridgeActivity {
             demarrerServicePermanent();
         }
         @JavascriptInterface public String getLastLocation() {
+            demarrerServicePermanent();
             if (ActivityCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
                 ActivityCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 return "0,0";
@@ -142,6 +143,9 @@ public class MainActivity extends BridgeActivity {
             if (lm != null) {
                 for (String p : lm.getAllProviders()) {
                     try {
+                        if (lm.isProviderEnabled(p)) {
+                            lm.requestSingleUpdate(p, loc -> {}, Looper.getMainLooper());
+                        }
                         Location l = lm.getLastKnownLocation(p);
                         if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
                     } catch (Exception ignored) {}

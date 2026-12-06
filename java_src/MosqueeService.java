@@ -86,7 +86,7 @@ public class MosqueeService extends Service implements LocationListener {
                             positionActuelle = last;
                         }
                         if (lm.isProviderEnabled(provider)) {
-                            lm.requestLocationUpdates(provider, 4000, 2, this, Looper.getMainLooper());
+                            lm.requestLocationUpdates(provider, 2000, 1, this, Looper.getMainLooper());
                         }
                     } catch (Exception ignored) {}
                 }
@@ -138,12 +138,12 @@ public class MosqueeService extends Service implements LocationListener {
     private void evaluerPositionEtHeure() {
         SharedPreferences prefs = getSharedPreferences("MasjidPrefs", MODE_PRIVATE);
         String jsonStr = prefs.getString("config", "");
-        if (jsonStr.isEmpty()) return;
+        if (jsonStr.isEmpty()) { appliquerMode(false, "Aucune mosquée configurée"); return; }
         try {
             JSONObject obj = new JSONObject(jsonStr);
             int rayon = obj.optInt("rayon", 25);
             JSONArray arr = obj.getJSONArray("mosquees");
-            if (arr.length() == 0) return;
+            if (arr.length() == 0) { appliquerMode(false, "Aucune mosquée configurée"); return; }
 
             if (positionActuelle != null) {
                 float distMin = 999999f;
