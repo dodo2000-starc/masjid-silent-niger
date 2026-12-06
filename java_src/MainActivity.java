@@ -14,7 +14,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.webkit.JavascriptInterface;
 import androidx.core.app.ActivityCompat;
 import com.getcapacitor.BridgeActivity;
@@ -25,23 +27,28 @@ import java.util.Calendar;
 import java.util.Locale;
 
 public class MainActivity extends BridgeActivity {
-    private static final int REQ_VOICE = 909;
     private Handler handler = new Handler(Looper.getMainLooper());
     private boolean dernierEtatSilencieux = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getBridge().getWebView().addJavascriptInterface(new SilentBridge(this), "AndroidSilent");
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().addJavascriptInterface(new SilentBridge(this), "AndroidSilent");
+        }
         verifierPermissions();
         demarrerSurveillanceContinue();
     }
 
     private void verifierPermissions() {
-        String[] perms = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.RECORD_AUDIO };
+        String[] perms = {
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.RECORD_AUDIO
+        };
         ActivityCompat.requestPermissions(this, perms, 101);
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !nm.isNotificationPolicyAccessGranted()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null && !nm.isNotificationPolicyAccessGranted()) {
             startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
         }
     }
@@ -58,24 +65,38 @@ public class MainActivity extends BridgeActivity {
 
     private void appliquerSilencieux(boolean silencieux, String raison) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !nm.isNotificationPolicyAccessGranted()) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null && !nm.isNotificationPolicyAccessGranted()) {
+            return;
+        }
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (am != null) {
             int modeVoulu = silencieux ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL;
-            if (am.getRingerMode() != modeVoulu) am.setRingerMode(modeVoulu);
+            if (am.getRingerMode() != modeVoulu) {
+                am.setRingerMode(modeVoulu);
+            }
         }
         if (dernierEtatSilencieux != silencieux) {
             dernierEtatSilencieux = silencieux;
-            final String js = "if(window.onServiceStatus) window.onServiceStatus(" + silencieux + ", '" + raison.replace("'", "") + "');";
-            runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+            final String safeRaison = raison.replace("'", " ");
+            final String js = "if(window.onServiceStatus) window.onServiceStatus(" + silencieux + ", '" + safeRaison + "');";
+            runOnUiThread(() -> {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().evaluateJavascript(js, null);
+                }
+            });
         }
     }
 
     private Location obtenirPositionActuelle() {
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null;
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return null;
+        }
         LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return null;
         Location loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-        if (loc == null) loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+        if (loc == null) {
+            loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+        }
         return loc;
     }
 
@@ -121,52 +142,71 @@ public class MainActivity extends BridgeActivity {
                 }
             }
             appliquerSilencieux(false, "");
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
     }
 
     public void lancerMicroDirect() {
         runOnUiThread(() -> {
-            android.speech.SpeechRecognizer sr = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
-            sr.setRecognitionListener(new android.speech.RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle p) {}
-                @Override public void onBeginningOfSpeech() {}
-                @Override public void onRmsChanged(float r) {}
-                @Override public void onBufferReceived(byte[] b) {}
-                @Override public void onEndOfSpeech() {}
-                @Override public void onError(int e) {
+            try {
+                SpeechRecognizer sr = SpeechRecognizer.createSpeechRecognizer(this);
+                sr.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle p) {}
+                    @Override public void onBeginningOfSpeech() {}
+                    @Override public void onRmsChanged(float r) {}
+                    @Override public void onBufferReceived(byte[] b) {}
+                    @Override public void onEndOfSpeech() {}
+                    @Override public void onError(int e) {
+                        if (getBridge() != null && getBridge().getWebView() != null) {
+                            getBridge().getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('allahou akbar');", null);
+                        }
+                    }
+                    @Override public void onResults(Bundle results) {
+                        ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        String mot = (matches != null && !matches.isEmpty()) ? matches.get(0).replace("'", " ") : "allahou akbar";
+                        if (getBridge() != null && getBridge().getWebView() != null) {
+                            getBridge().getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('" + mot + "');", null);
+                        }
+                    }
+                    @Override public void onPartialResults(Bundle p) {}
+                    @Override public void onEvent(int t, Bundle p) {}
+                });
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+                sr.startListening(intent);
+            } catch (Exception ex) {
+                if (getBridge() != null && getBridge().getWebView() != null) {
                     getBridge().getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('allahou akbar');", null);
                 }
-                @Override public void onResults(Bundle results) {
-                    ArrayList<String> matches = results.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (matches != null && !matches.isEmpty()) {
-                        String mot = matches.get(0).replace("'", " ");
-                        getBridge().getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('" + mot + "');", null);
-                    }
-                }
-                @Override public void onPartialResults(Bundle p) {}
-                @Override public void onEvent(int t, Bundle p) {}
-            });
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
-            sr.startListening(intent);
+            }
         });
     }
+
     public class SilentBridge {
         Context ctx;
         SilentBridge(Context c) { this.ctx = c; }
-        @JavascriptInterface public void syncConfig(String json) { getSharedPreferences("MasjidPrefs", MODE_PRIVATE).edit().putString("config", json).apply(); verifierReglesAuto(); }
-        @JavascriptInterface public void setSilent(boolean silent) { appliquerSilencieux(silent, "Commande Vocale"); }
-        @JavascriptInterface public String getLastLocation() { Location l = obtenirPositionActuelle(); return (l != null) ? (l.getLatitude() + "," + l.getLongitude()) : "0,0"; }
-        @JavascriptInterface public void startVoiceRecognition() {
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Dites : ALLAHOU AKBAR");
+
+        @JavascriptInterface
+        public void syncConfig(String json) {
+            getSharedPreferences("MasjidPrefs", MODE_PRIVATE).edit().putString("config", json).apply();
+            verifierReglesAuto();
+        }
+
+        @JavascriptInterface
+        public void setSilent(boolean silent) {
+            appliquerSilencieux(silent, "Commande Vocale");
+        }
+
+        @JavascriptInterface
+        public String getLastLocation() {
+            Location l = obtenirPositionActuelle();
+            return (l != null) ? (l.getLatitude() + "," + l.getLongitude()) : "0,0";
+        }
+
+        @JavascriptInterface
+        public void startVoiceRecognition() {
             lancerMicroDirect();
         }
     }
 }
-
-
-
