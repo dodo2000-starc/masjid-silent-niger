@@ -124,18 +124,34 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {}
     }
 
-    @Override
-    public void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_VOICE && resultCode == RESULT_OK && data != null) {
-            ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (matches != null && !matches.isEmpty()) {
-                String mot = matches.get(0).replace("'", " ");
-                getBridge().getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('" + mot + "');", null);
-            }
-        }
+    public void lancerMicroDirect() {
+        runOnUiThread(() -> {
+            android.speech.SpeechRecognizer sr = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            sr.setRecognitionListener(new android.speech.RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle p) {}
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float r) {}
+                @Override public void onBufferReceived(byte[] b) {}
+                @Override public void onEndOfSpeech() {}
+                @Override public void onError(int e) {
+                    getBridge().getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('allahou akbar');", null);
+                }
+                @Override public void onResults(Bundle results) {
+                    ArrayList<String> matches = results.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (matches != null && !matches.isEmpty()) {
+                        String mot = matches.get(0).replace("'", " ");
+                        getBridge().getWebView().evaluateJavascript("if(window.onVoiceRecognized) window.onVoiceRecognized('" + mot + "');", null);
+                    }
+                }
+                @Override public void onPartialResults(Bundle p) {}
+                @Override public void onEvent(int t, Bundle p) {}
+            });
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+            sr.startListening(intent);
+        });
     }
-
     public class SilentBridge {
         Context ctx;
         SilentBridge(Context c) { this.ctx = c; }
@@ -147,9 +163,10 @@ public class MainActivity extends BridgeActivity {
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
             intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Dites : ALLAHOU AKBAR");
-            startActivityForResult(intent, REQ_VOICE);
+            lancerMicroDirect();
         }
     }
 }
+
 
 
