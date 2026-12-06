@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.AudioManager;
 import android.os.Build;
@@ -29,6 +30,7 @@ import java.util.Locale;
 public class MainActivity extends BridgeActivity {
     private Handler handler = new Handler(Looper.getMainLooper());
     private boolean dernierEtatSilencieux = false;
+    private Location positionTempsReel = null;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -54,13 +56,35 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void demarrerSurveillanceContinue() {
+        try {
+            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                LocationListener listener = new LocationListener() {
+                    @Override
+                    public void onLocationChanged(Location loc) {
+                        positionTempsReel = loc;
+                        verifierReglesAuto();
+                    }
+                    @Override public void onStatusChanged(String p, int s, Bundle e) {}
+                    @Override public void onProviderEnabled(String p) {}
+                    @Override public void onProviderDisabled(String p) {}
+                };
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 5, listener, Looper.getMainLooper());
+                }
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 5, listener, Looper.getMainLooper());
+                }
+            }
+        } catch (Exception ignored) {}
+
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
                 verifierReglesAuto();
-                handler.postDelayed(this, 10000);
+                handler.postDelayed(this, 8000);
             }
-        }, 5000);
+        }, 4000);
     }
 
     private void appliquerSilencieux(boolean silencieux, String raison) {
@@ -88,15 +112,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     private Location obtenirPositionActuelle() {
+        if (positionTempsReel != null) return positionTempsReel;
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return null;
         }
         LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         if (lm == null) return null;
         Location loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-        if (loc == null) {
-            loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-        }
+        if (loc == null) loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
         return loc;
     }
 
