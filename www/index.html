@@ -141,7 +141,22 @@
         };
 
         function partagerMosquee() {
-            const msg = "🕌 Assalamou Alaykoum ! Installe *Masjid Silent Niger v6.0* : ton téléphone passe automatiquement en silencieux dans la mosquée et revient en normal dès que tu sors.";
+            const msg = [
+                "🕌 *Assalamou Alaykoum wa Rahmatoullahi wa Barakatouh,*",
+                "",
+                "Pour préserver la sérénité de nos prières et éviter que nos téléphones ne sonnent par oubli à la mosquée, voici l'application gratuite *Masjid Silent Niger (v6.0)*.",
+                "",
+                "✨ *Comment ça marche ?*",
+                "• *100 % Automatique :* Dès que vous entrez dans la mosquée (ou à l'heure de la prière), votre téléphone passe tout seul en *mode silencieux*, et dès que vous sortez, la sonnerie revient toute seule.",
+                "• *Actif 24h/24 :* Une fois installée et réglée une seule fois, elle reste active pour toujours, même après le redémarrage du téléphone.",
+                "• *🔒 100 % Privé & Hors-ligne :* L'application ne nécessite pas Internet et n'envoie aucune donnée personnelle nulle part.",
+                "",
+                "📲 *Installation rapide (2 étapes) :*",
+                "1. Téléchargez le fichier APK et appuyez dessus _(si Google Play Protect affiche un message car l'appli est partagée hors Play Store, appuyez sur *« Plus de détails »* puis *« Installer quand même »*)_.",
+                "2. Ouvrez l'application une fois à la mosquée, acceptez les autorisations (*Position* et *Ne pas déranger*) et cliquez sur *« Enregistrer cette Mosquée »*.",
+                "",
+                "Qu'Allah accepte nos prières et récompense chacun pour le partage ! 🤲"
+            ].join("\n");
             window.open("https://" + "wa.me/?text=" + encodeURIComponent(msg), "_blank");
         }
 
@@ -150,5 +165,6 @@
         afficherMosquees();
         setTimeout(synchroniser, 1000);
     </script>
-<p style="text-align:center; font-size:0.75rem; color:#a7f3d0; margin-top:14px;">🔒 100% Hors-ligne & Privé : Aucune donnée envoyée sur Internet. Service actif 24h/24.</p></body>
+    <p style="text-align:center; font-size:0.75rem; color:#a7f3d0; margin-top:14px;">🔒 100% Hors-ligne & Privé : Aucune donnée envoyée sur Internet. Service actif 24h/24.</p>
+</body>
 </html>
