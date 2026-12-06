@@ -112,6 +112,39 @@ public class MainActivity extends BridgeActivity {
             int minActuelles = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
             Location maLoc = obtenirPositionActuelle();
 
+            boolean aUnGpsValide = false;
+            boolean dansUneMosquee = false;
+            String nomMosqueeProche = "";
+            float distProche = 0;
+
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject m = arr.getJSONObject(i);
+                double lat = m.optDouble("lat", 0.0);
+                double lon = m.optDouble("lon", 0.0);
+                if (maLoc != null && (lat != 0.0 || lon != 0.0)) {
+                    aUnGpsValide = true;
+                    float[] res = new float[1];
+                    Location.distanceBetween(maLoc.getLatitude(), maLoc.getLongitude(), lat, lon, res);
+                    if (res[0] <= rayon) {
+                        dansUneMosquee = true;
+                        nomMosqueeProche = m.getString("nom");
+                        distProche = res[0];
+                        break;
+                    }
+                }
+            }
+
+            // 1. Priorite absolue au GPS : hors du rayon = sonnerie normale immediate
+            if (aUnGpsValide) {
+                if (dansUneMosquee) {
+                    appliquerSilencieux(true, nomMosqueeProche + " (" + Math.round(distProche) + "m)");
+                } else {
+                    appliquerSilencieux(false, "");
+                }
+                return;
+            }
+
+            // 2. Secours par heure de priere uniquement si le GPS est desactive
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject m = arr.getJSONObject(i);
                 String nom = m.getString("nom");
@@ -130,22 +163,11 @@ public class MainActivity extends BridgeActivity {
                         }
                     }
                 }
-                double lat = m.optDouble("lat", 0.0);
-                double lon = m.optDouble("lon", 0.0);
-                if (maLoc != null && (lat != 0.0 || lon != 0.0)) {
-                    float[] res = new float[1];
-                    Location.distanceBetween(maLoc.getLatitude(), maLoc.getLongitude(), lat, lon, res);
-                    if (res[0] <= rayon) {
-                        appliquerSilencieux(true, nom + " (" + Math.round(res[0]) + "m)");
-                        return;
-                    }
-                }
             }
             appliquerSilencieux(false, "");
         } catch (Exception ignored) {
         }
     }
-
     public void lancerMicroDirect() {
         runOnUiThread(() -> {
             try {
