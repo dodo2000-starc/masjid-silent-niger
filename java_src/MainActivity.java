@@ -144,7 +144,7 @@ public class MainActivity extends BridgeActivity {
                 for (String p : lm.getAllProviders()) {
                     try {
                         if (lm.isProviderEnabled(p)) {
-                            lm.requestLocationUpdates(p, 1000, 1, loc -> {}, Looper.getMainLooper());
+                            lm.requestLocationUpdates(p, 1000, 1, loc -> {}, android.os.Looper.getMainLooper());
                         }
                         Location l = lm.getLastKnownLocation(p);
                         if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
