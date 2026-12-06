@@ -24,13 +24,12 @@ import com.getcapacitor.BridgeActivity;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Locale;
 
-public class MainActivity extends BridgeActivity {
+public class MainActivity extends BridgeActivity implements LocationListener {
     private Handler handler = new Handler(Looper.getMainLooper());
-    private boolean dernierEtatSilencieux = false;
-    private Location positionTempsReel = null;
+    private Location positionActuelle = null;
+    private boolean gpsDemarre = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -39,7 +38,15 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().addJavascriptInterface(new SilentBridge(this), "AndroidSilent");
         }
         verifierPermissions();
-        demarrerSurveillanceContinue();
+        demarrerCapteurGPS();
+        demarrerBoucleSecours();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        demarrerCapteurGPS();
+        evaluerPositionEtHeure();
     }
 
     private void verifierPermissions() {
@@ -55,142 +62,115 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void demarrerSurveillanceContinue() {
+    private void demarrerCapteurGPS() {
+        if (gpsDemarre) return;
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
         try {
-            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-                LocationListener listener = new LocationListener() {
-                    @Override
-                    public void onLocationChanged(Location loc) {
-                        positionTempsReel = loc;
-                        verifierReglesAuto();
-                    }
-                    @Override public void onStatusChanged(String p, int s, Bundle e) {}
-                    @Override public void onProviderEnabled(String p) {}
-                    @Override public void onProviderDisabled(String p) {}
-                };
+            LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) {
                 if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 5, listener, Looper.getMainLooper());
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 3000, 2, this, Looper.getMainLooper());
+                    Location lastGps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                    if (lastGps != null) positionActuelle = lastGps;
                 }
                 if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 5, listener, Looper.getMainLooper());
+                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000, 2, this, Looper.getMainLooper());
+                    if (positionActuelle == null) {
+                        positionActuelle = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                    }
                 }
+                gpsDemarre = true;
             }
         } catch (Exception ignored) {}
+    }
 
+    @Override
+    public void onLocationChanged(Location location) {
+        if (location != null) {
+            positionActuelle = location;
+            evaluerPositionEtHeure();
+        }
+    }
+
+    @Override public void onStatusChanged(String p, int s, Bundle e) {}
+    @Override public void onProviderEnabled(String p) { demarrerCapteurGPS(); }
+    @Override public void onProviderDisabled(String p) {}
+
+    private void demarrerBoucleSecours() {
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                verifierReglesAuto();
-                handler.postDelayed(this, 8000);
+                demarrerCapteurGPS();
+                evaluerPositionEtHeure();
+                handler.postDelayed(this, 5000);
             }
-        }, 4000);
+        }, 3000);
     }
-
-    private void appliquerSilencieux(boolean silencieux, String raison) {
+    private void appliquerModeTelephone(boolean silencieux, String info) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null && !nm.isNotificationPolicyAccessGranted()) {
-            return;
-        }
-        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        if (am != null) {
-            int modeVoulu = silencieux ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL;
-            if (am.getRingerMode() != modeVoulu) {
-                am.setRingerMode(modeVoulu);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null && nm.isNotificationPolicyAccessGranted()) {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int modeCible = silencieux ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL;
+                if (am.getRingerMode() != modeCible) {
+                    am.setRingerMode(modeCible);
+                }
             }
         }
-        if (dernierEtatSilencieux != silencieux) {
-            dernierEtatSilencieux = silencieux;
-            final String safeRaison = raison.replace("'", " ");
-            final String js = "if(window.onServiceStatus) window.onServiceStatus(" + silencieux + ", '" + safeRaison + "');";
-            runOnUiThread(() -> {
-                if (getBridge() != null && getBridge().getWebView() != null) {
-                    getBridge().getWebView().evaluateJavascript(js, null);
-                }
-            });
-        }
+        final String safeInfo = info.replace("'", " ");
+        final String js = "if(window.onServiceStatus) window.onServiceStatus(" + silencieux + ", '" + safeInfo + "');";
+        runOnUiThread(() -> {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().evaluateJavascript(js, null);
+            }
+        });
     }
 
-    private Location obtenirPositionActuelle() {
-        if (positionTempsReel != null) return positionTempsReel;
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            return null;
-        }
-        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-        if (lm == null) return null;
-        Location loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-        if (loc == null) loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-        return loc;
-    }
-
-    private void verifierReglesAuto() {
+    private void evaluerPositionEtHeure() {
         SharedPreferences prefs = getSharedPreferences("MasjidPrefs", MODE_PRIVATE);
         String jsonStr = prefs.getString("config", "");
-        if (jsonStr.isEmpty()) return;
+        if (jsonStr.isEmpty()) {
+            String gpsTxt = (positionActuelle != null) ? "📡 GPS prêt (Ajoutez une mosquée)" : "📡 Recherche signal GPS...";
+            appliquerModeTelephone(false, gpsTxt);
+            return;
+        }
         try {
             JSONObject obj = new JSONObject(jsonStr);
-            int rayon = obj.optInt("rayon", 20);
+            int rayon = obj.optInt("rayon", 25);
             JSONArray arr = obj.getJSONArray("mosquees");
-            Calendar cal = Calendar.getInstance();
-            int minActuelles = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
-            Location maLoc = obtenirPositionActuelle();
-
-            boolean aUnGpsValide = false;
-            boolean dansUneMosquee = false;
-            String nomMosqueeProche = "";
-            float distProche = 0;
-
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject m = arr.getJSONObject(i);
-                double lat = m.optDouble("lat", 0.0);
-                double lon = m.optDouble("lon", 0.0);
-                if (maLoc != null && (lat != 0.0 || lon != 0.0)) {
-                    aUnGpsValide = true;
-                    float[] res = new float[1];
-                    Location.distanceBetween(maLoc.getLatitude(), maLoc.getLongitude(), lat, lon, res);
-                    if (res[0] <= rayon) {
-                        dansUneMosquee = true;
-                        nomMosqueeProche = m.getString("nom");
-                        distProche = res[0];
-                        break;
-                    }
-                }
-            }
-
-            // 1. Priorite absolue au GPS : hors du rayon = sonnerie normale immediate
-            if (aUnGpsValide) {
-                if (dansUneMosquee) {
-                    appliquerSilencieux(true, nomMosqueeProche + " (" + Math.round(distProche) + "m)");
-                } else {
-                    appliquerSilencieux(false, "");
-                }
+            if (arr.length() == 0) {
+                appliquerModeTelephone(false, "📡 Aucune mosquée enregistrée");
                 return;
             }
-
-            // 2. Secours par heure de priere uniquement si le GPS est desactive
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject m = arr.getJSONObject(i);
-                String nom = m.getString("nom");
-                JSONObject h = m.optJSONObject("heures");
-                if (h != null) {
-                    String[] prieres = {"fajr", "dhuhr", "asr", "maghrib", "isha"};
-                    for (String p : prieres) {
-                        String hhmm = h.optString(p, "");
-                        if (hhmm.contains(":")) {
-                            String[] parts = hhmm.split(":");
-                            int deb = Integer.parseInt(parts[0]) * 60 + Integer.parseInt(parts[1]);
-                            if (minActuelles >= deb && minActuelles <= deb + 20) {
-                                appliquerSilencieux(true, "Heure " + p.toUpperCase() + " - " + nom);
-                                return;
-                            }
+            if (positionActuelle != null) {
+                float distMin = 999999f;
+                String nomProche = "";
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject m = arr.getJSONObject(i);
+                    double lat = m.optDouble("lat", 0.0);
+                    double lon = m.optDouble("lon", 0.0);
+                    if (lat != 0.0 || lon != 0.0) {
+                        float[] res = new float[1];
+                        Location.distanceBetween(positionActuelle.getLatitude(), positionActuelle.getLongitude(), lat, lon, res);
+                        if (res[0] < distMin) {
+                            distMin = res[0];
+                            nomProche = m.getString("nom");
                         }
                     }
                 }
+                if (distMin < 999999f) {
+                    boolean dedans = (distMin <= rayon);
+                    String msg = "📍 " + nomProche + " : " + Math.round(distMin) + "m (Rayon : " + rayon + "m)";
+                    appliquerModeTelephone(dedans, msg);
+                    return;
+                }
             }
-            appliquerSilencieux(false, "");
-        } catch (Exception ignored) {
-        }
+            appliquerModeTelephone(false, "📡 Signal GPS en attente...");
+        } catch (Exception ignored) {}
     }
+
     public void lancerMicroDirect() {
         runOnUiThread(() -> {
             try {
@@ -231,27 +211,15 @@ public class MainActivity extends BridgeActivity {
     public class SilentBridge {
         Context ctx;
         SilentBridge(Context c) { this.ctx = c; }
-
-        @JavascriptInterface
-        public void syncConfig(String json) {
+        @JavascriptInterface public void syncConfig(String json) {
             getSharedPreferences("MasjidPrefs", MODE_PRIVATE).edit().putString("config", json).apply();
-            verifierReglesAuto();
+            demarrerCapteurGPS();
+            evaluerPositionEtHeure();
         }
-
-        @JavascriptInterface
-        public void setSilent(boolean silent) {
-            appliquerSilencieux(silent, "Commande Vocale");
+        @JavascriptInterface public String getLastLocation() {
+            demarrerCapteurGPS();
+            return (positionActuelle != null) ? (positionActuelle.getLatitude() + "," + positionActuelle.getLongitude()) : "0,0";
         }
-
-        @JavascriptInterface
-        public String getLastLocation() {
-            Location l = obtenirPositionActuelle();
-            return (l != null) ? (l.getLatitude() + "," + l.getLongitude()) : "0,0";
-        }
-
-        @JavascriptInterface
-        public void startVoiceRecognition() {
-            lancerMicroDirect();
-        }
+        @JavascriptInterface public void startVoiceRecognition() { lancerMicroDirect(); }
     }
 }
