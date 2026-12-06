@@ -2,18 +2,15 @@ package com.niger.masjidsilent;
 
 import android.Manifest;
 import android.app.NotificationManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.location.Location;
-import android.location.LocationListener;
 import android.location.LocationManager;
-import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -21,15 +18,24 @@ import android.speech.SpeechRecognizer;
 import android.webkit.JavascriptInterface;
 import androidx.core.app.ActivityCompat;
 import com.getcapacitor.BridgeActivity;
-import org.json.JSONArray;
-import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Locale;
 
-public class MainActivity extends BridgeActivity implements LocationListener {
-    private Handler handler = new Handler(Looper.getMainLooper());
-    private Location positionActuelle = null;
-    private boolean gpsDemarre = false;
+public class MainActivity extends BridgeActivity {
+    private BroadcastReceiver statusReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            boolean sil = intent.getBooleanExtra("silencieux", false);
+            String info = intent.getStringExtra("info");
+            if (info == null) info = "";
+            final String js = "if(window.onServiceStatus) window.onServiceStatus(" + sil + ", '" + info.replace("'", " ") + "');";
+            runOnUiThread(() -> {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().evaluateJavascript(js, null);
+                }
+            });
+        }
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -38,145 +44,48 @@ public class MainActivity extends BridgeActivity implements LocationListener {
             getBridge().getWebView().addJavascriptInterface(new SilentBridge(this), "AndroidSilent");
         }
         verifierPermissions();
-        demarrerCapteurGPS();
-        demarrerBoucleSecours();
+        demarrerServicePermanent();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(statusReceiver, new IntentFilter("MASJID_STATUS_UPDATE"), Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(statusReceiver, new IntentFilter("MASJID_STATUS_UPDATE"));
+        }
     }
 
     @Override
-    public void onResume() {
-        super.onResume();
-        demarrerCapteurGPS();
-        evaluerPositionEtHeure();
+    public void onDestroy() {
+        super.onDestroy();
+        try { unregisterReceiver(statusReceiver); } catch (Exception ignored) {}
     }
 
     private void verifierPermissions() {
-        String[] perms = {
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.RECORD_AUDIO
-        };
-        ActivityCompat.requestPermissions(this, perms, 101);
+        ArrayList<String> perms = new ArrayList<>();
+        perms.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        perms.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        perms.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        ActivityCompat.requestPermissions(this, perms.toArray(new String[0]), 101);
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null && !nm.isNotificationPolicyAccessGranted()) {
             startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
         }
     }
 
+    private void demarrerServicePermanent() {
+        Intent serviceIntent = new Intent(this, MosqueeService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent);
+        } else {
+            startService(serviceIntent);
+        }
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        gpsDemarre = false;
-        demarrerCapteurGPS();
-        evaluerPositionEtHeure();
-    }
-
-    private void demarrerCapteurGPS() {
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-            ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
-        try {
-            LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-            if (lm != null) {
-                for (String provider : lm.getAllProviders()) {
-                    try {
-                        Location last = lm.getLastKnownLocation(provider);
-                        if (last != null && (positionActuelle == null || last.getTime() > positionActuelle.getTime())) {
-                            positionActuelle = last;
-                        }
-                        if (!gpsDemarre && lm.isProviderEnabled(provider)) {
-                            lm.requestLocationUpdates(provider, 2000, 1, this, Looper.getMainLooper());
-                        }
-                    } catch (Exception ignored) {}
-                }
-                gpsDemarre = true;
-            }
-        } catch (Exception ignored) {}
-    }
-
-    @Override
-    public void onLocationChanged(Location location) {
-        if (location != null) {
-            positionActuelle = location;
-            evaluerPositionEtHeure();
-        }
-    }
-
-    @Override public void onStatusChanged(String p, int s, Bundle e) {}
-    @Override public void onProviderEnabled(String p) { demarrerCapteurGPS(); }
-    @Override public void onProviderDisabled(String p) {}
-
-    private void demarrerBoucleSecours() {
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                demarrerCapteurGPS();
-                evaluerPositionEtHeure();
-                handler.postDelayed(this, 5000);
-            }
-        }, 3000);
-    }
-    private void appliquerModeTelephone(boolean silencieux, String info) {
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null && nm.isNotificationPolicyAccessGranted()) {
-            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (am != null) {
-                int modeCible = silencieux ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL;
-                if (am.getRingerMode() != modeCible) {
-                    am.setRingerMode(modeCible);
-                }
-            }
-        }
-        final String safeInfo = info.replace("'", " ");
-        final String js = "if(window.onServiceStatus) window.onServiceStatus(" + silencieux + ", '" + safeInfo + "');";
-        runOnUiThread(() -> {
-            if (getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().evaluateJavascript(js, null);
-            }
-        });
-    }
-
-    private void evaluerPositionEtHeure() {
-        SharedPreferences prefs = getSharedPreferences("MasjidPrefs", MODE_PRIVATE);
-        String jsonStr = prefs.getString("config", "");
-        if (jsonStr.isEmpty()) {
-            String gpsTxt = (positionActuelle != null) ? "📡 GPS prêt (Ajoutez une mosquée)" : "📡 Recherche signal GPS...";
-            appliquerModeTelephone(false, gpsTxt);
-            return;
-        }
-        try {
-            JSONObject obj = new JSONObject(jsonStr);
-            int rayon = obj.optInt("rayon", 25);
-            JSONArray arr = obj.getJSONArray("mosquees");
-            if (arr.length() == 0) {
-                appliquerModeTelephone(false, "📡 Aucune mosquée enregistrée");
-                return;
-            }
-            if (positionActuelle != null) {
-                float distMin = 999999f;
-                String nomProche = "";
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject m = arr.getJSONObject(i);
-                    double lat = m.optDouble("lat", 0.0);
-                    double lon = m.optDouble("lon", 0.0);
-                    if (lat != 0.0 || lon != 0.0) {
-                        float[] res = new float[1];
-                        Location.distanceBetween(positionActuelle.getLatitude(), positionActuelle.getLongitude(), lat, lon, res);
-                        if (res[0] < distMin) {
-                            distMin = res[0];
-                            nomProche = m.getString("nom");
-                        }
-                    }
-                }
-                if (distMin < 999999f) {
-                    boolean dedans = (distMin <= rayon);
-                    String msg = "📍 " + nomProche + " : " + Math.round(distMin) + "m (Rayon : " + rayon + "m)";
-                    appliquerModeTelephone(dedans, msg);
-                    return;
-                }
-            }
-            appliquerModeTelephone(false, "📡 Signal GPS en attente...");
-        } catch (Exception ignored) {}
+        demarrerServicePermanent();
     }
 
     public void lancerMicroDirect() {
@@ -221,12 +130,24 @@ public class MainActivity extends BridgeActivity implements LocationListener {
         SilentBridge(Context c) { this.ctx = c; }
         @JavascriptInterface public void syncConfig(String json) {
             getSharedPreferences("MasjidPrefs", MODE_PRIVATE).edit().putString("config", json).apply();
-            demarrerCapteurGPS();
-            evaluerPositionEtHeure();
+            demarrerServicePermanent();
         }
         @JavascriptInterface public String getLastLocation() {
-            demarrerCapteurGPS();
-            return (positionActuelle != null) ? (positionActuelle.getLatitude() + "," + positionActuelle.getLongitude()) : "0,0";
+            if (ActivityCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                ActivityCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                return "0,0";
+            }
+            LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
+            Location best = null;
+            if (lm != null) {
+                for (String p : lm.getAllProviders()) {
+                    try {
+                        Location l = lm.getLastKnownLocation(p);
+                        if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                    } catch (Exception ignored) {}
+                }
+            }
+            return (best != null) ? (best.getLatitude() + "," + best.getLongitude()) : "0,0";
         }
         @JavascriptInterface public void startVoiceRecognition() { lancerMicroDirect(); }
     }
