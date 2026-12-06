@@ -62,24 +62,32 @@ public class MainActivity extends BridgeActivity implements LocationListener {
         }
     }
 
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        gpsDemarre = false;
+        demarrerCapteurGPS();
+        evaluerPositionEtHeure();
+    }
+
     private void demarrerCapteurGPS() {
-        if (gpsDemarre) return;
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return;
         }
         try {
             LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
             if (lm != null) {
-                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 3000, 2, this, Looper.getMainLooper());
-                    Location lastGps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-                    if (lastGps != null) positionActuelle = lastGps;
-                }
-                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000, 2, this, Looper.getMainLooper());
-                    if (positionActuelle == null) {
-                        positionActuelle = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-                    }
+                for (String provider : lm.getAllProviders()) {
+                    try {
+                        Location last = lm.getLastKnownLocation(provider);
+                        if (last != null && (positionActuelle == null || last.getTime() > positionActuelle.getTime())) {
+                            positionActuelle = last;
+                        }
+                        if (!gpsDemarre && lm.isProviderEnabled(provider)) {
+                            lm.requestLocationUpdates(provider, 2000, 1, this, Looper.getMainLooper());
+                        }
+                    } catch (Exception ignored) {}
                 }
                 gpsDemarre = true;
             }
